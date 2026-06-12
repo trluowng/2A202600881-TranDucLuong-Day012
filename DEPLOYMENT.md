@@ -6,6 +6,27 @@
 PENDING - update after Railway or Render deployment
 ```
 
+Railway project da duoc tao san:
+
+- Project: `an-symptom-triage-day12-prod`
+- Web service: `an-symptom-triage`
+- Managed service: `Redis`
+- Dashboard: <https://railway.com/project/95a567f4-2d01-4ffe-a95a-535b1564d297>
+
+Public domain se duoc dien vao day ngay sau khi source duoc phep upload va deployment healthy.
+
+## Local production verification - June 12, 2026
+
+- Production readiness checker: `32/32` checks passed.
+- API test suite: `5 passed`.
+- React/Vite production build: passed.
+- Docker image size: approximately `68.4 MB`.
+- Docker Compose: Redis healthy, Nginx running, `3/3` agent replicas healthy.
+- Load-balancing check reached all three replica instance IDs.
+- Graceful shutdown emitted both `graceful_shutdown` and `shutdown_complete` logs.
+- `/health`, `/ready`, web UI and authentication failure paths were verified locally.
+- Gemini-backed requests require `GEMINI_API_KEY`; without it the UI uses the Day 06 rule-based fallback.
+
 ## Product
 
 An là conversational symptom triage assistant từ project nhóm Day 06. Deployment cung cấp:
