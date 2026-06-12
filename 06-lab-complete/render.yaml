@@ -1,23 +1,41 @@
 services:
   - type: web
-    name: ai-agent-production
+    name: an-symptom-triage
     runtime: docker
     region: singapore
-    plan: starter
+    plan: free
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
     healthCheckPath: /health
-    autoDeploy: true
+    maxShutdownDelaySeconds: 30
+    autoDeployTrigger: commit
     envVars:
       - key: ENVIRONMENT
         value: production
-      - key: APP_VERSION
-        value: "1.0.0"
-      - key: OPENAI_API_KEY
+      - key: LOG_LEVEL
+        value: INFO
+      - key: TRIAGE_PROVIDER
+        value: gemini
+      - key: TRIAGE_MODEL
+        value: gemini-3.1-flash-lite
+      - key: GEMINI_API_KEY
         sync: false
       - key: AGENT_API_KEY
         generateValue: true
-      - key: JWT_SECRET
-        generateValue: true
-      - key: DAILY_BUDGET_USD
-        value: "5.0"
       - key: RATE_LIMIT_PER_MINUTE
-        value: "20"
+        value: "10"
+      - key: MONTHLY_BUDGET_USD
+        value: "10.0"
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: an-triage-redis
+          property: connectionString
+
+  - type: keyvalue
+    name: an-triage-redis
+    region: singapore
+    plan: free
+    ipAllowList: []
+    maxmemoryPolicy: allkeys-lru
+    persistenceMode: off

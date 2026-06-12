@@ -1,142 +1,75 @@
-"""
-Production Readiness Checker
-
-Tự động kiểm tra project có đủ điều kiện deploy chưa.
-Chạy: python check_production_ready.py
-
-Output: checklist với ✅ / ❌ cho từng item.
-"""
-import os
+"""Static production-readiness checker for the An Day 06 product."""
 import sys
-import json
-import subprocess
+from pathlib import Path
 
 
-def check(name: str, passed: bool, detail: str = "") -> dict:
-    icon = "✅" if passed else "❌"
-    print(f"  {icon} {name}" + (f" — {detail}" if detail else ""))
-    return {"name": name, "passed": passed}
+BASE = Path(__file__).resolve().parent
 
 
-def run_checks():
-    results = []
-    base = os.path.dirname(__file__)
+def read(path: str) -> str:
+    target = BASE / path
+    return target.read_text(encoding="utf-8") if target.exists() else ""
 
-    print("\n" + "=" * 55)
-    print("  Production Readiness Check — Day 12 Lab")
-    print("=" * 55)
 
-    # ── Files ──────────────────���───────────────────
-    print("\n📁 Required Files")
-    results.append(check("Dockerfile exists",
-                         os.path.exists(os.path.join(base, "Dockerfile"))))
-    results.append(check("docker-compose.yml exists",
-                         os.path.exists(os.path.join(base, "docker-compose.yml"))))
-    results.append(check(".dockerignore exists",
-                         os.path.exists(os.path.join(base, ".dockerignore"))))
-    results.append(check(".env.example exists",
-                         os.path.exists(os.path.join(base, ".env.example"))))
-    results.append(check("requirements.txt exists",
-                         os.path.exists(os.path.join(base, "requirements.txt"))))
-    results.append(check("railway.toml or render.yaml exists",
-                         os.path.exists(os.path.join(base, "railway.toml")) or
-                         os.path.exists(os.path.join(base, "render.yaml"))))
+def check(name: str, passed: bool) -> bool:
+    print(f"  [{'OK' if passed else 'FAIL'}] {name}")
+    return passed
 
-    # ── Security ──────────────────────────────────���
-    print("\n🔒 Security")
 
-    # Check .env not tracked
-    env_file = os.path.join(base, ".env")
-    gitignore = os.path.join(base, ".gitignore")
-    root_gitignore = os.path.join(base, "..", ".gitignore")
+def main() -> bool:
+    results: list[bool] = []
+    print("\nAn Symptom Triage - Production Readiness")
+    print("=" * 52)
 
-    env_ignored = False
-    for gi in [gitignore, root_gitignore]:
-        if os.path.exists(gi):
-            content = open(gi).read()
-            if ".env" in content:
-                env_ignored = True
-                break
-    results.append(check(".env in .gitignore",
-                         env_ignored,
-                         "Add .env to .gitignore!" if not env_ignored else ""))
+    required = [
+        "frontend/src/App.jsx",
+        "frontend/src/lib/triageEngine.js",
+        "frontend/package.json",
+        "backend/main.py",
+        "backend/triage_service.py",
+        "backend/artifacts/system_prompt.md",
+        "backend/artifacts/tools.yaml",
+        "backend/auth.py",
+        "backend/rate_limiter.py",
+        "backend/cost_guard.py",
+        "backend/session_store.py",
+        "Dockerfile",
+        "docker-compose.yml",
+        "nginx.conf",
+        ".env.example",
+        ".dockerignore",
+        "render.yaml",
+        "railway.toml",
+    ]
+    for path in required:
+        results.append(check(f"{path} exists", (BASE / path).exists()))
 
-    # Check no hardcoded secrets in code
-    secrets_found = []
-    for f in ["app/main.py", "app/config.py"]:
-        fpath = os.path.join(base, f)
-        if os.path.exists(fpath):
-            content = open(fpath).read()
-            for bad in ["sk-", "password123", "hardcoded"]:
-                if bad in content:
-                    secrets_found.append(f"{f}:{bad}")
-    results.append(check("No hardcoded secrets in code",
-                         len(secrets_found) == 0,
-                         str(secrets_found) if secrets_found else ""))
+    backend = read("backend/main.py")
+    results.extend(
+        [
+            check("Day 06 Gemini/tool-loop retained", "run_model_tool_loop" in read("backend/triage_service.py")),
+            check("API key authentication", "verify_api_key" in backend),
+            check("Redis session history", "load_history" in backend and "append_turn" in backend),
+            check("Redis rate limiting", "zremrangebyscore" in read("backend/rate_limiter.py")),
+            check("Monthly cost guard", "hincrbyfloat" in read("backend/cost_guard.py")),
+            check("Health and readiness endpoints", '"/health"' in backend and '"/ready"' in backend),
+            check("Structured JSON logging", "JsonFormatter" in backend),
+            check("Graceful shutdown", "graceful_shutdown" in backend and "SIGTERM" in backend),
+            check("React production build stage", "frontend-builder" in read("Dockerfile")),
+            check("Python multi-stage build", "python-builder" in read("Dockerfile") and "AS runtime" in read("Dockerfile")),
+            check("Non-root runtime", "USER an" in read("Dockerfile")),
+            check("Compose agent + Redis + Nginx", all(item in read("docker-compose.yml") for item in ["agent:", "redis:", "nginx:"])),
+            check("No API key embedded in frontend", "VITE_AGENT_API_KEY" not in read("frontend/src/lib/triageEngine.js")),
+            check("Browser API key stored per session", "sessionStorage" in read("frontend/src/lib/triageEngine.js")),
+        ]
+    )
 
-    # ── API Endpoints ────────────────────────────��─
-    print("\n🌐 API Endpoints (code check)")
-    main_py = os.path.join(base, "app", "main.py")
-    if os.path.exists(main_py):
-        content = open(main_py).read()
-        results.append(check("/health endpoint defined",
-                             '"/health"' in content or "'/health'" in content))
-        results.append(check("/ready endpoint defined",
-                             '"/ready"' in content or "'/ready'" in content))
-        results.append(check("Authentication implemented",
-                             "api_key" in content.lower() or "verify_token" in content))
-        results.append(check("Rate limiting implemented",
-                             "rate_limit" in content.lower() or "429" in content))
-        results.append(check("Graceful shutdown (SIGTERM)",
-                             "SIGTERM" in content))
-        results.append(check("Structured logging (JSON)",
-                             "json.dumps" in content or '"event"' in content))
-    else:
-        results.append(check("app/main.py exists", False, "Create app/main.py!"))
-
-    # ── Docker ─────────────────────────────────────
-    print("\n🐳 Docker")
-    dockerfile = os.path.join(base, "Dockerfile")
-    if os.path.exists(dockerfile):
-        content = open(dockerfile).read()
-        results.append(check("Multi-stage build",
-                             "AS builder" in content or "AS runtime" in content))
-        results.append(check("Non-root user",
-                             "useradd" in content or "USER " in content))
-        results.append(check("HEALTHCHECK instruction",
-                             "HEALTHCHECK" in content))
-        results.append(check("Slim base image",
-                             "slim" in content or "alpine" in content))
-
-    dockerignore = os.path.join(base, ".dockerignore")
-    if os.path.exists(dockerignore):
-        content = open(dockerignore).read()
-        results.append(check(".dockerignore covers .env",
-                             ".env" in content))
-        results.append(check(".dockerignore covers __pycache__",
-                             "__pycache__" in content))
-
-    # ── Summary ───────────────────────────────────���
-    passed = sum(1 for r in results if r["passed"])
+    passed = sum(results)
     total = len(results)
-    pct = round(passed / total * 100)
-
-    print("\n" + "=" * 55)
-    print(f"  Result: {passed}/{total} checks passed ({pct}%)")
-
-    if pct == 100:
-        print("  🎉 PRODUCTION READY! Deploy nào!")
-    elif pct >= 80:
-        print("  ✅ Almost there! Fix the ❌ items above.")
-    elif pct >= 60:
-        print("  ⚠️  Good progress. Several items need attention.")
-    else:
-        print("  ❌ Not ready. Review the checklist carefully.")
-
-    print("=" * 55 + "\n")
-    return pct == 100
+    print("=" * 52)
+    print(f"Result: {passed}/{total} ({round(passed / total * 100)}%)")
+    return passed == total
 
 
 if __name__ == "__main__":
-    ready = run_checks()
-    sys.exit(0 if ready else 1)
+    sys.exit(0 if main() else 1)
